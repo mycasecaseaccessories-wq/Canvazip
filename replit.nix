@@ -1,0 +1,36 @@
+{ pkgs }: {
+  deps = [
+    pkgs.python311
+    pkgs.playwright
+    pkgs.libGL
+    pkgs.libGLU
+    pkgs.xorg.libX11
+    pkgs.xorg.libXi
+    pkgs.xorg.libXrender
+    pkgs.xorg.libXrandr
+    pkgs.xorg.libXfixes
+    pkgs.xorg.libXext
+    pkgs.xorg.libXcomposite
+    pkgs.xorg.libXcursor
+    pkgs.xorg.libXdamage
+    pkgs.xorg.libXScrnSaver
+    pkgs.xorg.libXtst
+    pkgs.xorg.libXxf86vm
+    pkgs.xorg.libxshmfence
+    pkgs.mesa
+    pkgs.glib
+    pkgs.nspr
+    pkgs.nss
+    pkgs.fontconfig
+    pkgs.freetype
+    pkgs.expat
+    pkgs.dbus
+    pkgs.atk
+    pkgs.cups
+    pkgs.gtk3
+    pkgs.pango
+    pkgs.cairo
+    pkgs.gdk-pixbuf
+    pkgs.python311Packages.pip
+  ];
+}
