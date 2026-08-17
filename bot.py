@@ -1,16 +1,27 @@
-import asyncio
-import json
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+
 import os
+import json
 import random
 import re
+import time
+import threading
 from datetime import datetime
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, CallbackQueryHandler, ConversationHandler, ContextTypes
-from playwright.async_api import async_playwright
+
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from webdriver_manager.chrome import ChromeDriverManager
+from selenium.webdriver.chrome.service import Service
 
 # ======================== CONFIGURATION ========================
 BOT_TOKEN = "8943043490:AAF8XmgaJdEVoiJTUADKOUcbCdrA-QJt1xU"      # <--- သင့် Bot Token ထည့်ပါ
-ADMIN_ID = 5568641684       # <--- သင့် Telegram User ID ထည့်ပါ (ဥပမာ 123456789)
+ADMIN_ID = 5568641684       # <--- သင့် Telegram User ID ထည့်ပါ
 # ================================================================
 
 # ======================== FILE PATHS ============================
@@ -76,6 +87,28 @@ PROXY_POOL = load_proxy_pool()
 VCC_LIST = load_vcc_list()
 # ================================================================
 
+# ======================== SELENIUM DRIVER =======================
+def get_driver(headless=False, proxy=None):
+    options = Options()
+    if headless:
+        options.add_argument("--headless=new")
+    options.add_argument("--no-sandbox")
+    options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-gpu")
+    options.add_argument("--window-size=1280,800")
+    options.add_argument("--disable-blink-features=AutomationControlled")
+    options.add_experimental_option("excludeSwitches", ["enable-automation"])
+    options.add_experimental_option('useAutomationExtension', False)
+
+    if proxy:
+        options.add_argument(f"--proxy-server={proxy['server']}")
+
+    service = Service(ChromeDriverManager().install())
+    driver = webdriver.Chrome(service=service, options=options)
+    driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+    return driver
+# ================================================================
+
 # ======================== CONVERSATION STATES ==================
 EMAIL_STATE = 0
 OTP_STATE = 1
@@ -90,7 +123,7 @@ REDEEM_AFTER_CREATE_STATE = 9
 BUSINESS_TRIAL_STATE = 10
 # ================================================================
 
-# ======================== MAIN MENU (Reply Keyboard) ===========
+# ======================== MAIN MENU ============================
 def get_main_menu(user_id=None):
     keyboard = [
         [KeyboardButton("🚀 အကောင့်ဖွင့်မယ်"), KeyboardButton("🎁 Redeem Code")],
@@ -105,7 +138,6 @@ def get_main_menu(user_id=None):
         keyboard.append([KeyboardButton("👑 Admin Panel")])
     return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
 
-# ======================== ADMIN INLINE MENU ====================
 def get_admin_inline():
     keyboard = [
         [InlineKeyboardButton("👤 User စာရင်း", callback_data="admin_users")],
@@ -115,7 +147,7 @@ def get_admin_inline():
     ]
     return InlineKeyboardMarkup(keyboard)
 
-# ======================== /start COMMAND =======================
+# ======================== /start ===============================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     users = load_json(USERS_FILE, {})
@@ -138,7 +170,6 @@ async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     user_id = update.effective_user.id
 
-    # ---------- Business Plan ----------
     if text == "📅 Plan: Yearly":
         context.user_data['business_plan'] = 'Yearly'
         await update.message.reply_text("✅ Plan ကို `Yearly` ရွေးလိုက်ပါပြီ။", reply_markup=get_main_menu(user_id))
@@ -148,7 +179,6 @@ async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("✅ Plan ကို `Monthly` ရွေးလိုက်ပါပြီ။", reply_markup=get_main_menu(user_id))
         return
 
-    # ---------- Canva Tools ----------
     if text == "🚀 အကောင့်ဖွင့်မယ်":
         await update.message.reply_text("📧 Email လိပ်စာကို ရိုက်ထည့်ပါ။", reply_markup=get_main_menu(user_id))
         return EMAIL_STATE
@@ -168,12 +198,10 @@ async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("👥 Invite ပို့ချင်တဲ့ Email ကိုရိုက်ထည့်ပါ။", reply_markup=get_main_menu(user_id))
         return TEAM_INVITE_STATE
 
-    # ---------- Business Trial ----------
     if text == "💳 Trial စမ်းမယ် (VCC Auto)":
         await handle_business_trial_auto(update, context)
         return
 
-    # ---------- Settings ----------
     if text == "📤 Proxy File တင်မယ်":
         await update.message.reply_text("📂 `proxies.txt` ဖိုင်ကို Attachment လုပ်ပြီး Send လုပ်ပါ။", reply_markup=get_main_menu(user_id))
         return
@@ -191,7 +219,6 @@ async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"⚙️ Headless Mode ကို `{context.user_data['headless']}` ပြောင်းလိုက်ပါပြီ။", reply_markup=get_main_menu(user_id))
         return
 
-    # ---------- Admin ----------
     if text == "👑 Admin Panel":
         if user_id != ADMIN_ID:
             await update.message.reply_text("⛔ ခွင့်မပြုပါ။")
@@ -201,7 +228,7 @@ async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text("ကျေးဇူးပြုပြီး ခလုတ်တွေကိုသာ နှိပ်ပါ။", reply_markup=get_main_menu(user_id))
 
-# ======================== INLINE CALLBACK HANDLER ==============
+# ======================== INLINE CALLBACK ======================
 async def inline_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -223,27 +250,25 @@ async def inline_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("🔙 Main Menu ကိုပြန်ရောက်ပါပြီ။")
         await query.message.reply_text("အောက်က Menu ကိုသုံးပါ။", reply_markup=get_main_menu(user_id))
     elif data == "redeem_now":
-        page = context.user_data.get('temp_page')
-        if not page:
+        driver = context.user_data.get('temp_driver')
+        if not driver:
             await query.edit_message_text("❌ Session သက်တမ်းကုန်သွားပါပြီ။ /start နဲ့ပြန်စပါ။")
             return
         try:
-            await page.goto("https://www.canva.com/redeem/", timeout=30000)
+            driver.get("https://www.canva.com/redeem/")
+            time.sleep(2)
             await query.edit_message_text("🎫 **Redeem Code ရိုက်ထည့်ပါ။**")
             return REDEEM_AFTER_CREATE_STATE
         except Exception as e:
             await query.edit_message_text(f"❌ Error: {e}")
     elif data == "logout_and_new":
-        try:
-            if context.user_data.get('temp_browser'):
-                await context.user_data['temp_browser'].close()
-            if context.user_data.get('temp_playwright'):
-                await context.user_data['temp_playwright'].stop()
-        except:
-            pass
-        context.user_data.pop('temp_page', None)
-        context.user_data.pop('temp_browser', None)
-        context.user_data.pop('temp_playwright', None)
+        driver = context.user_data.get('temp_driver')
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+        context.user_data.pop('temp_driver', None)
         await query.edit_message_text("🚪 **Logout လုပ်ပြီးပါပြီ။**\nအကောင့်အသစ်ဖွင့်ချင်ရင် `🚀 အကောင့်ဖွင့်မယ်` ကိုနှိပ်ပါ။")
         await query.message.reply_text("အောက်က Menu ကိုသုံးပါ။", reply_markup=get_main_menu(user_id))
 
@@ -258,45 +283,34 @@ async def receive_email(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"✅ Email `{email}` ကိုလက်ခံရရှိပါပြီ။ Canva ကိုသွားနေပါတယ်...")
 
     try:
-        playwright = await async_playwright().start()
-        is_headless = context.user_data.get('headless', False)
-        browser = await playwright.chromium.launch(headless=is_headless)
-
+        headless = context.user_data.get('headless', False)
         selected_proxy = random.choice(PROXY_POOL) if PROXY_POOL else None
         proxy_config = None
         if selected_proxy:
-            proxy_config = {
-                "server": selected_proxy["server"],
-                "username": selected_proxy["username"],
-                "password": selected_proxy["password"]
-            }
+            proxy_config = {"server": selected_proxy["server"]}
+            await update.message.reply_text(f"🌐 သုံးနေတဲ့ Proxy: `{selected_proxy['server']}`")
 
-        context_browser = await browser.new_context(
-            viewport={"width": 1280, "height": 800},
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            proxy=proxy_config
-        )
-        page = await context_browser.new_page()
+        driver = get_driver(headless=headless, proxy=proxy_config)
+        driver.get("https://www.canva.com/")
+        time.sleep(random.uniform(2, 4))
 
-        await page.goto("https://www.canva.com/", timeout=30000)
-        await page.wait_for_timeout(random.uniform(2000, 4000))
-
+        # Continue with email
         try:
-            await page.click('button:has-text("Continue with email")')
+            driver.find_element(By.XPATH, "//button[contains(text(), 'Continue with email')]").click()
         except:
-            await page.click('a:has-text("Continue with email")')
-        await page.wait_for_timeout(1000)
+            driver.find_element(By.XPATH, "//a[contains(text(), 'Continue with email')]").click()
+        time.sleep(1)
 
-        email_input = await page.wait_for_selector('input[type="email"]', timeout=10000)
-        await email_input.fill(email)
-        await page.wait_for_timeout(500)
-        await page.click('button:has-text("Continue")')
-        await page.wait_for_timeout(random.uniform(2000, 4000))
+        # Email ထည့်ပါ
+        email_input = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, 'input[type="email"]'))
+        )
+        email_input.send_keys(email)
+        time.sleep(0.5)
+        driver.find_element(By.XPATH, "//button[contains(text(), 'Continue')]").click()
+        time.sleep(random.uniform(2, 4))
 
-        context.user_data['temp_browser'] = browser
-        context.user_data['temp_playwright'] = playwright
-        context.user_data['temp_page'] = page
-
+        context.user_data['temp_driver'] = driver
         await update.message.reply_text("📧 OTP ကုဒ်ကို ရိုက်ထည့်ပါ။")
         return OTP_STATE
 
@@ -307,37 +321,41 @@ async def receive_email(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ======================== OTP RECEIVE ==========================
 async def receive_otp(update: Update, context: ContextTypes.DEFAULT_TYPE):
     otp = update.message.text.strip()
-    page = context.user_data.get('temp_page')
+    driver = context.user_data.get('temp_driver')
     email = context.user_data.get('temp_email')
 
-    if not page:
+    if not driver:
         await update.message.reply_text("❌ Session မရှိတော့ဘူး။ /start နဲ့ပြန်စပါ။")
         return ConversationHandler.END
 
     await update.message.reply_text(f"🔑 OTP ကိုထည့်နေပါတယ်...")
 
     try:
-        otp_inputs = await page.query_selector_all('input[inputmode="numeric"]')
+        # OTP ထည့်ပါ
+        otp_inputs = driver.find_elements(By.CSS_SELECTOR, 'input[inputmode="numeric"]')
         if len(otp_inputs) == 6:
             for i, digit in enumerate(otp):
                 if i < len(otp_inputs):
-                    await otp_inputs[i].fill(digit)
-                    await page.wait_for_timeout(200)
+                    otp_inputs[i].send_keys(digit)
+                    time.sleep(0.2)
         else:
-            otp_input = await page.query_selector('input[type="text"], input[type="number"]')
-            if otp_input:
-                await otp_input.fill(otp)
-        await page.wait_for_timeout(2000)
+            otp_input = driver.find_element(By.CSS_SELECTOR, 'input[type="text"], input[type="number"]')
+            otp_input.send_keys(otp)
+        time.sleep(2)
 
-        await page.click('button:has-text("Continue")')
-        await page.wait_for_timeout(random.uniform(3000, 5000))
+        driver.find_element(By.XPATH, "//button[contains(text(), 'Continue')]").click()
+        time.sleep(random.uniform(3, 5))
 
-        name_input = await page.wait_for_selector('input[name="name"]', timeout=10000)
+        # Name ထည့်ပါ
+        name_input = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, 'input[name="name"]'))
+        )
         display_name = email.split("@")[0].capitalize() + str(random.randint(10, 99))
-        await name_input.fill(display_name)
-        await page.wait_for_timeout(500)
-        await page.click('button:has-text("Continue")')
-        await page.wait_for_timeout(5000)
+        name_input.clear()
+        name_input.send_keys(display_name)
+        time.sleep(0.5)
+        driver.find_element(By.XPATH, "//button[contains(text(), 'Continue')]").click()
+        time.sleep(5)
 
         update_stats()
 
@@ -356,12 +374,38 @@ async def receive_otp(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"❌ OTP ထည့်စဉ် Error: {e}")
         return ConversationHandler.END
 
-# ======================== REDEEM CODE ==========================
-async def handle_redeem(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# ======================== REDEEM AFTER CREATE ==================
+async def handle_redeem_after_create(update: Update, context: ContextTypes.DEFAULT_TYPE):
     code = update.message.text.strip()
+    driver = context.user_data.get('temp_driver')
+
+    if not driver:
+        await update.message.reply_text("❌ Session မရှိတော့ဘူး။ /start နဲ့ပြန်စပါ။")
+        return ConversationHandler.END
+
     await update.message.reply_text(f"🎫 `{code}` ကို ထည့်နေပါတယ်...")
-    await update.message.reply_text("⏳ ဒီ Feature ကို ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
+
+    try:
+        # Redeem Page မှာ Code ထည့်ပါ
+        code_input = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, 'input[placeholder*="code"], input[placeholder*="Code"]'))
+        )
+        code_input.send_keys(code)
+        time.sleep(0.5)
+        driver.find_element(By.XPATH, "//button[contains(text(), 'Redeem')]").click()
+        time.sleep(3)
+
+        content = driver.page_source
+        if "success" in content.lower() or "thank you" in content.lower():
+            await update.message.reply_text("✅ **Redeem အောင်မြင်ပါပြီ!** 🎉")
+        else:
+            await update.message.reply_text("⚠️ Redeem မအောင်မြင်ဘူး။ (Code မှား/သက်တမ်းကုန်)")
+
+        return ConversationHandler.END
+
+    except Exception as e:
+        await update.message.reply_text(f"❌ Redeem Error: {e}")
+        return ConversationHandler.END
 
 # ======================== BUSINESS TRIAL (VCC AUTO) ============
 async def handle_business_trial_auto(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -374,61 +418,90 @@ async def handle_business_trial_auto(update: Update, context: ContextTypes.DEFAU
     await update.message.reply_text(f"💳 Trial စမ်းနေပါတယ်... (Plan: {plan})")
 
     for idx, card in enumerate(VCC_LIST):
+        driver = None
         try:
-            playwright = await async_playwright().start()
-            browser = await playwright.chromium.launch(headless=context.user_data.get('headless', False))
-            page = await browser.new_page()
-
-            await page.goto("https://www.canva.com/business/")
-            await page.wait_for_timeout(2000)
-            await page.click('button:has-text("Try it free")')
-            await page.wait_for_timeout(2000)
-            await page.click('button:has-text("Choose Business")')
-            await page.wait_for_timeout(2000)
+            headless = context.user_data.get('headless', False)
+            driver = get_driver(headless=headless)
+            driver.get("https://www.canva.com/business/")
+            time.sleep(2)
+            driver.find_element(By.XPATH, "//button[contains(text(), 'Try it free')]").click()
+            time.sleep(2)
+            driver.find_element(By.XPATH, "//button[contains(text(), 'Choose Business')]").click()
+            time.sleep(2)
             if plan == "Monthly":
-                await page.click('button:has-text("Monthly")')
+                driver.find_element(By.XPATH, "//button[contains(text(), 'Monthly')]").click()
             else:
-                await page.click('button:has-text("Yearly")')
-            await page.wait_for_timeout(1000)
-            await page.click('button:has-text("Continue")')
-            await page.wait_for_timeout(3000)
+                driver.find_element(By.XPATH, "//button[contains(text(), 'Yearly')]").click()
+            time.sleep(1)
+            driver.find_element(By.XPATH, "//button[contains(text(), 'Continue')]").click()
+            time.sleep(3)
 
-            await page.fill('input[name="cardnumber"]', card["card_number"])
-            await page.fill('input[name="expiry"]', card["expiry"])
-            await page.fill('input[name="cvc"]', card["cvc"])
-            await page.wait_for_timeout(1000)
+            # Card Form
+            driver.find_element(By.CSS_SELECTOR, 'input[name="cardnumber"]').send_keys(card["card_number"])
+            driver.find_element(By.CSS_SELECTOR, 'input[name="expiry"]').send_keys(card["expiry"])
+            driver.find_element(By.CSS_SELECTOR, 'input[name="cvc"]').send_keys(card["cvc"])
+            time.sleep(1)
 
-            # Country ကို Auto ရွေးမယ်
             try:
-                country_dropdown = await page.query_selector('select[name="country"]')
-                if country_dropdown:
-                    await country_dropdown.select_option(label=card.get("country", "Myanmar"))
+                country_dropdown = driver.find_element(By.CSS_SELECTOR, 'select[name="country"]')
+                country_dropdown.send_keys(card.get("country", "Myanmar"))
             except:
                 pass
 
-            await page.click('button:has-text("Get your free trial")')
-            await page.wait_for_timeout(5000)
+            driver.find_element(By.XPATH, "//button[contains(text(), 'Get your free trial')]").click()
+            time.sleep(5)
 
-            content = await page.content()
-            if "success" in content.lower() or "dashboard" in page.url:
+            if "dashboard" in driver.current_url or "success" in driver.page_source.lower():
                 await update.message.reply_text(
-                    f"✅ **Trial အောင်မြင်ပါပြီ!**\n"
-                    f"💳 Card: `{card['card_number'][:4]}****{card['card_number'][-4:]}`"
+                    f"✅ **Trial အောင်မြင်ပါပြီ!**\n💳 Card: `{card['card_number'][:4]}****{card['card_number'][-4:]}`"
                 )
-                await browser.close()
-                await playwright.stop()
+                driver.quit()
                 return
             else:
                 await update.message.reply_text(f"⚠️ Card {idx+1} မအောင်မြင်ဘူး။ နောက်တစ်ခုပြောင်းမယ်။")
-                await browser.close()
-                await playwright.stop()
+                driver.quit()
         except Exception as e:
             await update.message.reply_text(f"❌ Card {idx+1} Error: {e}")
+            if driver:
+                driver.quit()
             continue
 
     await update.message.reply_text("❌ VCC အကုန်လုံး မအောင်မြင်ဘူး။")
 
-# ======================== ADD CARDS COMMAND ====================
+# ======================== DUMMY HANDLERS =======================
+async def handle_redeem(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🎫 Redeem Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def handle_login(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🔑 Login Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def handle_account_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🏷️ Status Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def handle_email_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🔎 Email Check Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def handle_team_invite(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("👥 Team Invite Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def handle_template_copy(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("📋 Template Copy Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def handle_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("📢 Broadcast Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
+    return ConversationHandler.END
+
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("❌ လုပ်ဆောင်ချက်ကို ဖျက်သိမ်းလိုက်ပါပြီ။")
+    return ConversationHandler.END
+
+# ======================== ADD CARDS ============================
 async def add_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global VCC_LIST
     if not context.args:
@@ -451,7 +524,7 @@ async def add_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_vcc_list(VCC_LIST)
     await update.message.reply_text(f"✅ Card ထည့်ပြီးပါပြီ။ (စုစုပေါင်း {len(VCC_LIST)} ခု)")
 
-# ======================== SET DEFAULT CARD =====================
+# ======================== SET CARD =============================
 async def set_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.message.reply_text("❌ /setcard card_number|expiry|cvc|country")
@@ -490,11 +563,7 @@ async def handle_proxy_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parts = line.split(':', 3)
             if len(parts) == 4:
                 ip, port, user, pwd = parts
-                new_pool.append({
-                    "server": f"http://{ip}:{port}",
-                    "username": user,
-                    "password": pwd
-                })
+                new_pool.append({"server": f"http://{ip}:{port}", "username": user, "password": pwd})
         if new_pool:
             PROXY_POOL = new_pool
             save_proxy_pool(PROXY_POOL)
@@ -503,35 +572,6 @@ async def handle_proxy_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("❌ ဖိုင်ထဲမှာ Proxy Format မတွေ့ဘူး။")
     except Exception as e:
         await update.message.reply_text(f"❌ Error: {e}")
-
-# ======================== DUMMY HANDLERS =======================
-async def handle_login(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔑 Login Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
-
-async def handle_account_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🏷️ Status Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
-
-async def handle_email_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔎 Email Check Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
-
-async def handle_team_invite(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("👥 Team Invite Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
-
-async def handle_template_copy(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("📋 Template Copy Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
-
-async def handle_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("📢 Broadcast Feature - ဆက်လက်တည်ဆောက်နေပါတယ်။")
-    return ConversationHandler.END
-
-async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("❌ လုပ်ဆောင်ချက်ကို ဖျက်သိမ်းလိုက်ပါပြီ။")
-    return ConversationHandler.END
 
 # ======================== MAIN FUNCTION ========================
 def main():
@@ -549,7 +589,7 @@ def main():
             BROADCAST_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_broadcast)],
             EMAIL_CHECK_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_email_check)],
             ACCOUNT_STATUS_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_account_status)],
-            REDEEM_AFTER_CREATE_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_redeem)],
+            REDEEM_AFTER_CREATE_STATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_redeem_after_create)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
