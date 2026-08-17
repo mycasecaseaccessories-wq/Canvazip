@@ -2,6 +2,7 @@
   deps = [
     pkgs.python311
     pkgs.playwright
+    pkgs.chromium
     pkgs.libGL
     pkgs.libGLU
     pkgs.xorg.libX11
@@ -32,5 +33,24 @@
     pkgs.cairo
     pkgs.gdk-pixbuf
     pkgs.python311Packages.pip
+    pkgs.alsa-lib
+    pkgs.at-spi2-core
+    pkgs.libdrm
+    pkgs.libxkbcommon
+    pkgs.mesa-drm
+    pkgs.xorg.libX11
+    pkgs.xorg.libxcb
+    pkgs.xorg.libXau
+    pkgs.xorg.libXdmcp
+    pkgs.xorg.libXfixes
+    pkgs.xorg.libXrender
+    pkgs.xorg.libXrandr
+    pkgs.xorg.libXcomposite
+    pkgs.xorg.libXcursor
+    pkgs.xorg.libXdamage
+    pkgs.xorg.libXScrnSaver
+    pkgs.xorg.libXtst
+    pkgs.xorg.libXxf86vm
+    pkgs.xorg.libxshmfence
   ];
 }
