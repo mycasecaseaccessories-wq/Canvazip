@@ -9,8 +9,8 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters, C
 from playwright.async_api import async_playwright
 
 # ======================== CONFIGURATION ========================
-BOT_TOKEN = "YOUR_BOT_TOKEN_HERE"      # <--- သင့် Bot Token ထည့်ပါ
-ADMIN_ID = YOUR_TELEGRAM_USER_ID       # <--- သင့် Telegram User ID ထည့်ပါ (ဥပမာ 123456789)
+BOT_TOKEN = "8943043490:AAF8XmgaJdEVoiJTUADKOUcbCdrA-QJt1xU"      # <--- သင့် Bot Token ထည့်ပါ
+ADMIN_ID = 5568641684       # <--- သင့် Telegram User ID ထည့်ပါ (ဥပမာ 123456789)
 # ================================================================
 
 # ======================== FILE PATHS ============================
